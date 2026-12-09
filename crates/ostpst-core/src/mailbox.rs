@@ -1429,10 +1429,7 @@ fn cheap_filters_pass(q: &SearchQuery, s: &MessageSummary) -> bool {
             return false;
         }
     }
-    if q.unread_only && s.read {
-        return false;
-    }
-    true
+    !(q.unread_only && s.read)
 }
 
 /// A property value as text, for the properties view.

@@ -42,6 +42,7 @@ OST again works too.
 - A repair that has to leave out damaged messages says how many, and what to do if Outlook
   objects.
 - Default folders such as Inbox and Sent Items get their icons in more languages.
+- Security updates for the libraries behind the update check and the HTML preview.
 
 ## If Outlook wants to repair a file that opens here
 
