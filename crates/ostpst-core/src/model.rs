@@ -33,10 +33,15 @@ pub enum IndexSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HealthStatus {
-    /// Header, index and every structure touched so far checks out.
+    /// The quick check on opening found nothing wrong with the header, the index or the
+    /// folders. It does not read the messages, so this is not a clean bill of health:
+    /// that takes a verify job, and what Outlook thinks is a separate matter again.
     Healthy,
+    /// Reads cleanly here, but something about the file is known to stop Outlook: see
+    /// `FileInfo::outlook_issues`. Only ever said of a PST.
+    OutlookIssue,
     /// Opened from its own index, but something was wrong along the way: a failed
-    /// checksum, a truncated tail, invalid allocation maps.
+    /// checksum or a truncated tail.
     Damaged,
     /// The index was gone or unusable and the contents were recovered by sweeping.
     Recovered,
@@ -82,7 +87,14 @@ pub struct FileInfo {
     /// Set when the index had to be recovered: how the sweep went.
     pub recovery: Option<RecoveryInfo>,
     pub essentials_missing: Vec<String>,
+    /// Why Outlook may refuse this PST, or ask to repair it, although it reads here.
+    #[serde(default)]
+    pub outlook_issues: Vec<String>,
 }
+
+/// The size at which Outlook 2010 and later stop adding to a Unicode data file unless
+/// told otherwise: `MaxLargeFileSize`, 51,200 MB by default.
+pub const OUTLOOK_SIZE_LIMIT: u64 = 51_200 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

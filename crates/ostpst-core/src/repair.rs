@@ -250,6 +250,13 @@ pub fn rebuild(
     if !pst.is_small_page() {
         return crate::convert::convert(pst, nodes, out, on);
     }
+    // An older OST is laid out as a PST is, but its message store is still an OST's: it
+    // names folders in Exchange's terms and carries a placeholder Outlook takes for a
+    // password. So is the store in a PST that an earlier version, or another tool, made
+    // by copying blocks. Those have to be rewritten, which a block copy cannot do.
+    if pst.is_ost || crate::ostfix::StoreCheck::read(pst, nodes).is_ok_and(|c| c.is_ost_store()) {
+        return crate::convert::convert(pst, nodes, out, on);
+    }
 
     // Blocks first: a node is only worth keeping if the block holding its data survived.
     // Only which blocks survived is remembered here, not their bytes, the file being
@@ -347,13 +354,6 @@ pub fn rebuild(
     let eof = next.div_ceil(BLOCK_ALIGN) * BLOCK_ALIGN;
 
     let mut header = pst.header_bytes()?;
-    // A pre-2013 OST is laid out exactly as a PST is, same pages, same blocks, same
-    // encoding, and only its header says otherwise. Copying it across is the whole of
-    // the conversion in that case, so it is done here rather than refused.
-    if pst.is_ost {
-        put16(&mut header, 8, 0x4D53); // wMagicClient: 'SM'
-        put16(&mut header, 12, 19); // wVerClient to match
-    }
     // Everything the rebuild moved or invalidated. The rest of the header is the original
     // file's and is none of this code's business.
     put64(&mut header, 184, eof); // ibFileEof

@@ -1,6 +1,6 @@
 # Privacy policy
 
-OST/PST Studio, version 0.1.3. Last updated 2026-10-15.
+OST/PST Studio, version 0.1.4. Last updated 2026-12-09.
 
 This policy describes what the application does with the data it handles. It is written
 to match the code as shipped; where the code changes, this document is updated with it.

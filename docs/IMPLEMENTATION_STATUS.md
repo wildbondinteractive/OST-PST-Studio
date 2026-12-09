@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated 2026-10-15. This is the hand-off document: what exists, how it is wired,
+Last updated 2026-12-09. This is the hand-off document: what exists, how it is wired,
 what is verified, and what is next. Pair it with `docs/TEST_RESULTS.md`.
 
 ## Phase 1: architecture and functional foundation (done)
@@ -15,7 +15,7 @@ what is verified, and what is next. Pair it with `docs/TEST_RESULTS.md`.
 | High-level mailbox API | Done | `mailbox.rs`: open with sweep/carve fallback, folder tree, paged listings from contents tables, message detail, attachments, embedded messages, search with filters |
 | Serialisable model | Done | `model.rs`, mirrored in `src/lib/api.ts` |
 | Jobs: convert, repair, export, verify | Done | `jobs.rs`; temp file + rename, disk-space check, collision policy |
-| Validation of written PST | Done | `validate.rs`, 11 checks |
+| Validation of written PST | Done | `validate.rs`, 12 checks (the message store since 0.1.4) |
 | Reports (JSON, HTML, text) | Done | `report.rs` |
 | Allocation maps (AMap, PMap, FMap, FPMap, DList, header) | Done | `amap.rs`; FMap/FPMap placement derived, see module doc |
 | Export formats: EML, MSG, MBOX (upstream) + HTML, TXT, CSV, VCF, ICS, JSON | Done | `exporters.rs` |
@@ -64,6 +64,8 @@ what is verified, and what is next. Pair it with `docs/TEST_RESULTS.md`.
 | Close guard (0.1.3) | Done: closing the window while work runs asks first; confirmed close cancels jobs, which discard partial output | `src-tauri/src/lib.rs` (`close_app`), `src/components/layout/CloseGuard.tsx` |
 | Recent mailboxes, session, last folder (0.1.3) | Done: ten recent mailboxes with missing and inaccessible states, remove and clear; optional session restore (at most five, only files still present); optional last folder; "Remember recent mailboxes" now actually governs recording (it was ignored before) | `src-tauri/src/settings.rs`, `src/pages/Dashboard.tsx` |
 | Drag and drop, shortcuts (0.1.3) | Done: drop feedback for supported and unsupported files; one file opens (or becomes the source on Convert, Export, Repair), several offer Open all or Add to batch; F5 and Ctrl+R refresh the view instead of reloading the window; Ctrl+F only with a mailbox open; Esc clears the search box | `src/App.tsx`, `src/components/layout/DropOverlay.tsx` |
+| OST store fixes for every language and version (0.1.4) | Done: mailbox found by Outlook's fixed folder ids, then names, then shape; the password placeholder never survives; Repair fixes PSTs converted by earlier versions. Not confirmed on a reporter's file | `ostfix.rs`, `foldernames.rs`, `convert.rs`, `repair.rs` |
+| Honest file status and verdict (0.1.4) | Done: "Quick check passed" instead of "Healthy", `FileInfo.outlookIssues`, verify checks allocation maps and reads every message, `JobReport.verdict` says what to do | `mailbox.rs`, `amap.rs` (`check_allocation_maps`), `jobs.rs` (`judge`) |
 | Third-party notices | Done: generated from the lock files | `THIRD_PARTY_NOTICES.md`, `scripts/third-party-notices.py` |
 
 ## Phase 4: stretch
@@ -85,6 +87,10 @@ not something an app should fake with per-message Graph writes.
    rows against their messages. In every file seen so far the auxiliary heaps hold
    exactly two columns, 0x0042 and 0x3013. Heaps of client types 0x8C and 0xCC (seen on
    three internal nodes of the real OST) are not understood and are copied as they are.
+11. Folder tables are converted as they are. The real OST has nine consecutive Inbox
+   messages missing from that table's row index, the last with a blank row, so Outlook may
+   not list them in the converted PST (they are in the file, and this program lists them).
+   Rebuilding the row index from the rows in `heapw.rs` would fix all but the blank one.
 2. FMap/FPMap placement beyond 125 MB / 2 GB is derived from the specification's
    figures; no Outlook-written file of that size has been examined.
 3. OST sync-state nodes (0x14 to 0x19) are carried into converted PSTs as upstream does.

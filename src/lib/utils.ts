@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { FolderKind, HealthStatus, ItemType, JobKind, JobStatus } from "./api";
+import type { FileInfo, FolderKind, HealthStatus, ItemType, JobKind, JobStatus } from "./api";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -54,14 +54,34 @@ export function hex(n: number): string {
 }
 
 export const healthLabel: Record<HealthStatus, string> = {
-  healthy: "Healthy",
+  healthy: "Quick check passed",
+  outlookIssue: "Outlook may refuse",
   damaged: "Damaged",
   recovered: "Recovered",
   critical: "Critical",
 };
 
+/** What the badge stands for, in a sentence. The quick check is all that opening a file does. */
+export const healthMeaning: Record<HealthStatus, string> = {
+  healthy: "The header, index and folders check out. Messages are not read when a file is opened, and Outlook has checks of its own: verify the file for a full answer.",
+  outlookIssue: "This program can read the file, but something about it is known to stop Outlook.",
+  damaged: "The file opened from its own index, but problems were found along the way.",
+  recovered: "The header's index was unusable. Contents were recovered by sweeping surviving pages and carving blocks.",
+  critical: "Essential structures are missing. Export is the way to get the mail out.",
+};
+
+/**
+ * Problems found on opening, without the "not closed cleanly" flag: on a PST that is one of
+ * the Outlook issues and explained there, and on an OST it is normal.
+ */
+export function structuralProblems(info: FileInfo): { list: string[]; count: number } {
+  const list = info.warnings.filter((w) => !w.includes("allocation map"));
+  return { list, count: info.problemCount - (info.warnings.length - list.length) };
+}
+
 export const healthTone: Record<HealthStatus, "success" | "warning" | "danger" | "neutral"> = {
   healthy: "success",
+  outlookIssue: "warning",
   damaged: "warning",
   recovered: "warning",
   critical: "danger",

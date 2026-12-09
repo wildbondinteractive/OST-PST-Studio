@@ -53,6 +53,22 @@ So the two things this project added on top of pstfree are each load-bearing in
 Outlook: without valid allocation maps the file is refused outright, and without the
 re-pointed store and folder links the folder never finishes loading.
 
+**2026-12, two reports from users (GitHub issues 1 and 2).** Not observed here in Outlook;
+the causes below come from the files and the code.
+
+- *Outlook asks for a password on a converted PST.* An OST's message store carries
+  `PidTagPstPassword = -1`. The converter cleared it only after finding the mailbox by the
+  English names `Root - Mailbox` and `Finder`; otherwise it copied the store as it was, and
+  it always did so for a pre-2013 OST. Reproduced by renaming those folders in
+  `example-2013.ost`: the output kept the -1. Since 0.1.4 the mailbox is found by the
+  folder ids Outlook gives every OST (the same in the public IMAP fixture and a real
+  Exchange OST), with names and the shape of the tree as fallbacks, and the placeholder is
+  cleared whether or not that succeeds. The reporters did not state their Outlook language
+  or version, so that this was their trigger is likely, not confirmed.
+- *A 51.8 GB PST shown as Healthy that Outlook wants repaired.* Opening a file never read
+  the messages, so the label promised too much. The file is also over Outlook's default
+  50 GB limit. Which of the two, or something else, Outlook objected to is not known.
+
 ## Current standing (2026-10-14)
 
 | Output | Engine validation | libpff | Outlook |
@@ -85,8 +101,9 @@ SCANPST was requested.
 ## What the writer does for Outlook specifically
 
 - Message store rebuilt for OST input: `PidTagIpmSubTreeEntryId`, wastebasket and finder
-  entry ids pointing at `Root - Mailbox\IPM_SUBTREE`, its Deleted Items and `Finder`;
-  `PidTagValidFolderMask`; `PidTagPstPassword = 0`; a display name.
+  entry ids pointing at the mailbox's top folder (`IPM_SUBTREE`), its Deleted Items and
+  `Finder`, whatever language they are named in; `PidTagValidFolderMask`;
+  `PidTagPstPassword = 0`; a display name.
 - Unicode 512-byte-page layout, `wVer = 23`, `wVerClient = 19`, `NDB_CRYPT_NONE` for
   converted output (blocks written plain); a repaired PST keeps its source encoding.
 - Fresh NBT and BBT B-trees, every block trailer re-signed for its new offset.

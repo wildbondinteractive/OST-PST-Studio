@@ -4,7 +4,7 @@ import { useApp } from "@/lib/store";
 import { errorMessage, type RecentFile } from "@/lib/api";
 import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, Progress, Tooltip } from "@/components/ui";
 import { pickMailboxFiles } from "@/components/layout/Sidebar";
-import { cn, dirName, formatDate, formatDuration, healthLabel, healthTone, humanBytes, jobKindLabel, jobStatusLabel, pluralize } from "@/lib/utils";
+import { cn, dirName, formatDate, formatDuration, healthLabel, healthMeaning, healthTone, humanBytes, jobKindLabel, jobStatusLabel, pluralize, structuralProblems } from "@/lib/utils";
 
 /// A long path shortened in the middle, so both the drive and the folder that holds the
 /// file stay readable.
@@ -76,7 +76,7 @@ function RecentMailboxes({ onOpen }: { onOpen: (path: string) => Promise<void> }
                     <span className="block">{pluralize(f.messageCount, "message")}</span>
                     <span className="block">{humanBytes(f.sizeBytes)} · {formatDate(f.openedMs)}</span>
                   </span>
-                  {!gone && <Badge tone={healthTone[f.health]}>{healthLabel[f.health]}</Badge>}
+                  {!gone && <span title={healthMeaning[f.health]}><Badge tone={healthTone[f.health]}>{healthLabel[f.health]}</Badge></span>}
                 </button>
                 <Tooltip content="Remove from the list (the file is not touched)">
                   <button
@@ -201,7 +201,7 @@ export function Dashboard() {
                     <div className="flex items-center gap-2">
                       <span className="truncate text-[13px] font-medium">{m.info.fileName}</span>
                       <Badge tone="neutral">{m.info.isOst ? "OST" : "PST"}</Badge>
-                      <Badge tone={healthTone[m.info.health]}>{healthLabel[m.info.health]}</Badge>
+                      <span title={healthMeaning[m.info.health]}><Badge tone={healthTone[m.info.health]}>{healthLabel[m.info.health]}</Badge></span>
                       {m.info.indexSource === "recovered" && <Badge tone="warning">index recovered</Badge>}
                     </div>
                     <div className="mt-0.5 truncate text-xs text-fg-muted">{m.info.path}</div>
@@ -210,9 +210,9 @@ export function Dashboard() {
                     <div>{pluralize(m.info.messageCount, "message")}</div>
                     <div>{pluralize(m.info.folderCount, "folder")} · {humanBytes(m.info.sizeBytes)}</div>
                   </div>
-                  {m.info.problemCount > 0 && (
-                    <span className="flex items-center gap-1 text-xs text-warning" title={m.info.warnings.join("\n")}>
-                      <FileWarning size={14} /> {m.info.problemCount}
+                  {structuralProblems(m.info).count + m.info.outlookIssues.length > 0 && (
+                    <span className="flex items-center gap-1 text-xs text-warning" title={[...m.info.outlookIssues, ...structuralProblems(m.info).list].join("\n")}>
+                      <FileWarning size={14} /> {structuralProblems(m.info).count + m.info.outlookIssues.length}
                     </span>
                   )}
                 </button>

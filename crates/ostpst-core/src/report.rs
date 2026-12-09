@@ -83,6 +83,28 @@ pub enum OutlookCompatibility {
     VerifiedManually,
 }
 
+/// What a verification comes down to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VerdictLevel {
+    /// Everything this program can check was checked, and checks out.
+    Clean,
+    /// Nothing is damaged, but something about the file is known to stop Outlook.
+    OutlookIssue,
+    Damaged,
+}
+
+/// A verification's answer in words: what was found, and what to do about it. Always this
+/// program's verdict and never Outlook's, which applies checks of its own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Verdict {
+    pub level: VerdictLevel,
+    pub headline: String,
+    pub findings: Vec<String>,
+    pub next_steps: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSummary {
@@ -135,6 +157,9 @@ pub struct JobReport {
     /// Export-specific: how many files were written, in what format.
     pub export_format: Option<ExportFormat>,
     pub files_written: usize,
+    /// Verification only.
+    #[serde(default)]
+    pub verdict: Option<Verdict>,
 }
 
 impl JobReport {
@@ -172,6 +197,7 @@ impl JobReport {
             notes: Vec::new(),
             export_format: None,
             files_written: 0,
+            verdict: None,
         }
     }
 
@@ -200,6 +226,18 @@ impl JobReport {
             self.app_version
         ));
         s.push_str(&format!("Status: {}\n", status_word(self.status)));
+        if let Some(v) = &self.verdict {
+            s.push_str(&format!("Verdict: {}\n", v.headline));
+            for f in &v.findings {
+                s.push_str(&format!("  - {f}\n"));
+            }
+            if !v.next_steps.is_empty() {
+                s.push_str("What to do:\n");
+                for n in &v.next_steps {
+                    s.push_str(&format!("  - {n}\n"));
+                }
+            }
+        }
         s.push_str(&format!(
             "Source: {} ({})\n",
             self.source.path,
@@ -219,7 +257,7 @@ impl JobReport {
             human_ms(self.duration_ms)
         ));
         if let Some(h) = self.source_health {
-            s.push_str(&format!("Source health: {h:?}"));
+            s.push_str(&format!("Quick check on opening: {}", health_word(h)));
             if let Some(i) = self.index_source {
                 s.push_str(&format!(", index: {i:?}"));
             }
@@ -269,7 +307,9 @@ impl JobReport {
             section(&mut s, "Detected corruption", &self.corruption);
         }
         section(&mut s, "Recovery actions", &self.recovery_actions);
-        s.push_str(&format!("\nValidation: {:?}\n", self.validation.status));
+        if self.kind != JobKind::Verify {
+            s.push_str(&format!("\nValidation: {:?}\n", self.validation.status));
+        }
         for c in &self.validation.checks {
             s.push_str(&format!(
                 "  [{}] {}: {}\n",
@@ -278,7 +318,8 @@ impl JobReport {
                 c.detail
             ));
         }
-        s.push_str(&format!(
+        if self.kind != JobKind::Verify {
+            s.push_str(&format!(
             "Outlook compatibility: {}\n",
             match self.outlook {
                 OutlookCompatibility::Unverified => "not verified",
@@ -290,6 +331,7 @@ impl JobReport {
                     "opened in Outlook and confirmed manually",
             }
         ));
+        }
         section(&mut s, "Warnings", &self.warnings);
         section(&mut s, "Errors", &self.errors);
         section(&mut s, "Notes", &self.notes);
@@ -385,6 +427,18 @@ fn section(s: &mut String, title: &str, items: &[String]) {
     s.push_str(&format!("\n{title}:\n"));
     for i in items {
         s.push_str(&format!("  - {i}\n"));
+    }
+}
+
+/// A quick check's result in words. "Healthy" is not one of them: the quick check does
+/// not read the messages, and people took the word for more than it was.
+pub fn health_word(h: HealthStatus) -> &'static str {
+    match h {
+        HealthStatus::Healthy => "passed",
+        HealthStatus::OutlookIssue => "readable, but Outlook may object",
+        HealthStatus::Damaged => "damaged",
+        HealthStatus::Recovered => "recovered",
+        HealthStatus::Critical => "critical",
     }
 }
 

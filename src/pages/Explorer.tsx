@@ -4,7 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArrowRightLeft, FolderDown, FolderOutput, Info, Mail, RefreshCw, Search, SlidersHorizontal, X, FileJson, Braces, AlertTriangle } from "lucide-react";
 import { api, emptyQuery, errorMessage, type MessageDetail, type MessageSummary, type SearchQuery, type SearchResult, type SortKey } from "@/lib/api";
 import { defaultFolder, useActiveMailbox, useApp } from "@/lib/store";
-import { cn, healthLabel, healthTone, humanBytes, pluralize } from "@/lib/utils";
+import { cn, healthLabel, healthMeaning, healthTone, humanBytes, pluralize, structuralProblems } from "@/lib/utils";
 import { Badge, Button, Checkbox, ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, Dialog, DialogContent, EmptyState, Field, Input, Kbd, Select, Tooltip } from "@/components/ui";
 import { FolderTree } from "@/components/explorer/FolderTree";
 import { MessageList, type ListState } from "@/components/explorer/MessageList";
@@ -252,8 +252,8 @@ export function Explorer() {
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-[13px] font-semibold" title={info.path}>{info.fileName}</span>
           <Badge tone="neutral">{info.isOst ? "OST" : "PST"}{info.format === "ansi" ? " · ANSI" : info.format === "unicode4k" ? " · 4K" : ""}</Badge>
-          <button onClick={() => setHealthOpen(true)} className="inline-flex" title="File health and diagnostics">
-            <Badge tone={healthTone[info.health]} className="cursor-pointer">{healthLabel[info.health]}{info.problemCount ? ` · ${info.problemCount}` : ""}</Badge>
+          <button onClick={() => setHealthOpen(true)} className="inline-flex" title={`${healthMeaning[info.health]} Click for details.`}>
+            <Badge tone={healthTone[info.health]} className="cursor-pointer">{healthLabel[info.health]}{structuralProblems(info).count > 0 ? ` · ${structuralProblems(info).count}` : ""}</Badge>
           </button>
           <span className="hidden text-xs text-fg-subtle xl:inline">{pluralize(info.messageCount, "message")} · {pluralize(info.folderCount, "folder")} · {humanBytes(info.sizeBytes)}</span>
         </div>

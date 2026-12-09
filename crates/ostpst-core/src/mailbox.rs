@@ -19,6 +19,7 @@ use crate::ltp::{
 };
 use crate::model::*;
 use crate::ndb::{nid_type_name, Block, Node, Pst};
+use crate::ostfix::StoreCheck;
 use crate::props::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,7 @@ const HEX_PREVIEW: usize = 64;
 
 /// One opened PST or OST.
 pub struct Mailbox {
+    store: Option<StoreCheck>,
     pst: Pst,
     path: PathBuf,
     nodes: Vec<Node>,
@@ -58,6 +60,52 @@ pub struct OpenOptions {
     /// Where saved scans live. `None` disables the cache. An entry is reused only when
     /// the file's path, size, modification time and header checksums all match.
     pub cache_dir: Option<PathBuf>,
+}
+
+/// What is known to make Outlook refuse a PST, or ask to repair it, that reads here.
+fn outlook_issues(amap_valid: bool, size: u64, store: Option<&StoreCheck>) -> Vec<String> {
+    let mut out = Vec::new();
+    if !amap_valid {
+        out.push(
+            "The file is marked as not closed cleanly. Outlook refuses a file in this state, or \
+             asks for the Inbox Repair Tool (SCANPST) first. If Outlook has the file open right \
+             now this is normal: close Outlook and open the file here again. Otherwise, Repair to a \
+             new PST writes a copy without the mark."
+                .into(),
+        );
+    }
+    if let Some(s) = store {
+        if s.placeholder_password() {
+            out.push(
+                "Outlook will ask for a password that nobody set. The file was converted from \
+                 an OST and still carries the OST's placeholder where a PST keeps its password; \
+                 leaving the password blank does not work. Repair to a new PST writes a copy \
+                 without it."
+                    .into(),
+            );
+        }
+        if s.subtree.is_none() {
+            out.push(
+                "The message store has no working link to the mailbox's top folder, so Outlook \
+                 shows an empty mailbox or asks to repair the file."
+                    .into(),
+            );
+        }
+    }
+    if size > OUTLOOK_SIZE_LIMIT {
+        out.push(size_issue(size));
+    }
+    out
+}
+
+/// The sentence for a file past Outlook's default limit, for the reports as well.
+pub(crate) fn size_issue(size: u64) -> String {
+    format!(
+        "The file is {}, over the 50 GB Outlook allows a data file by default (its \
+         MaxLargeFileSize setting). Outlook adds nothing to a file over its limit, and may \
+         refuse to open or repair one.",
+        crate::fsutil::human_bytes(size)
+    )
 }
 
 impl Mailbox {
@@ -159,11 +207,14 @@ impl Mailbox {
                 problem_count: 0,
                 recovery,
                 essentials_missing,
+                outlook_issues: Vec::new(),
             },
+            store: None,
             lists: HashMap::new(),
             list_unreadable: HashMap::new(),
         };
         mb.build_folders();
+        mb.store = StoreCheck::read(&mut mb.pst, &mb.nodes).ok();
         mb.refresh_info();
         Ok(mb)
     }
@@ -186,6 +237,11 @@ impl Mailbox {
 
     pub fn pst_mut(&mut self) -> &mut Pst {
         &mut self.pst
+    }
+
+    /// What Outlook will find on the message store, when there is one to read.
+    pub fn store(&self) -> Option<&StoreCheck> {
+        self.store.as_ref()
     }
 
     pub fn names(&self) -> &Names {
@@ -278,12 +334,22 @@ impl Mailbox {
             .warnings
             .iter()
             .any(|w| w.contains("allocation map is marked invalid"));
+        // An OST is never opened in Outlook as a file, so none of this applies to one; and
+        // a live OST, or a copy of one, is marked as not closed cleanly as a matter of
+        // course.
+        let outlook_issues = if p.is_ost {
+            Vec::new()
+        } else {
+            outlook_issues(amap_valid, p.actual_len, self.store.as_ref())
+        };
         let health = if !self.info.essentials_missing.is_empty() {
             HealthStatus::Critical
         } else if self.info.index_source == IndexSource::Recovered {
             HealthStatus::Recovered
         } else if p.warnings.iter().any(|w| !w.contains("allocation map")) {
             HealthStatus::Damaged
+        } else if !outlook_issues.is_empty() {
+            HealthStatus::OutlookIssue
         } else {
             HealthStatus::Healthy
         };
@@ -300,6 +366,7 @@ impl Mailbox {
         };
         self.info.amap_valid = amap_valid;
         self.info.health = health;
+        self.info.outlook_issues = outlook_issues;
         self.info.node_count = self.nodes.len();
         self.info.block_count = self.blocks.len();
         self.info.folder_count = self.folders.len();
@@ -449,7 +516,7 @@ impl Mailbox {
     }
 
     /// Decide what each folder is for: the store's entry ids first, the container class
-    /// next, and the well-known English names last.
+    /// next, and the names Outlook gives its default folders last.
     fn classify_folders(&mut self) {
         let mut special: HashMap<u32, FolderKind> = HashMap::new();
         if let Some(store) = self.by_nid.get(&NID_MESSAGE_STORE).copied() {
@@ -497,21 +564,7 @@ impl Mailbox {
             if f.kind == FolderKind::Search {
                 continue;
             }
-            f.kind = match f.name.to_ascii_lowercase().as_str() {
-                "inbox" => FolderKind::Inbox,
-                "outbox" => FolderKind::Outbox,
-                "sent items" | "sent" => FolderKind::SentItems,
-                "deleted items" | "trash" => FolderKind::DeletedItems,
-                "drafts" => FolderKind::Drafts,
-                "junk e-mail" | "junk email" | "junk" | "spam" => FolderKind::JunkEmail,
-                "archive" => FolderKind::Archive,
-                "calendar" => FolderKind::Calendar,
-                "contacts" => FolderKind::Contacts,
-                "tasks" => FolderKind::Tasks,
-                "notes" => FolderKind::Notes,
-                "journal" => FolderKind::Journal,
-                _ => FolderKind::Other,
-            };
+            f.kind = crate::foldernames::kind_of(&f.name).unwrap_or(FolderKind::Other);
         }
     }
 

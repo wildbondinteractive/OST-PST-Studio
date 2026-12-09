@@ -384,6 +384,84 @@ pub fn read_amaps(pst: &mut Pst) -> Result<BTreeMap<u64, [u8; MAP_BYTES]>, Strin
     Ok(out)
 }
 
+/// What the allocation maps of a file say against what the file actually uses.
+#[derive(Debug, Clone, Default)]
+pub struct MapCheck {
+    pub maps: u64,
+    /// Map pages that are missing, of the wrong type or fail their checksum.
+    pub damaged_maps: u64,
+    /// Blocks and index pages in use that the maps call free. Outlook may write over them.
+    pub called_free: usize,
+    /// Blocks and index pages that share bytes with the one before them.
+    pub overlapping: usize,
+}
+
+impl MapCheck {
+    pub fn is_clean(&self) -> bool {
+        self.damaged_maps == 0 && self.called_free == 0 && self.overlapping == 0
+    }
+}
+
+/// Hold a Unicode 512-byte-page PST's allocation maps against its index. One map is in
+/// memory at a time, so the size of the file does not matter.
+pub fn check_allocation_maps(
+    pst: &mut Pst,
+    blocks: &[crate::ndb::Block],
+    on: crate::Progress,
+) -> Result<MapCheck, String> {
+    if !pst.is_small_page() || pst.is_ost {
+        return Err("only a Unicode PST's allocation maps can be checked".into());
+    }
+    let mut used: Vec<(u64, u64)> = blocks
+        .iter()
+        .map(|b| (b.ib, (b.cb as u64 + 16).div_ceil(64) * 64))
+        .chain(pst.page_offsets().into_iter().map(|at| (at, PAGE)))
+        .collect();
+    used.sort_unstable();
+
+    let mut r = MapCheck::default();
+    let mut end = 0;
+    for (at, len) in &used {
+        if *at < end {
+            r.overlapping += 1;
+        }
+        end = end.max(at + len);
+    }
+
+    r.maps = pst
+        .actual_len
+        .saturating_sub(AMAP_FIRST)
+        .div_ceil(AMAP_EVERY);
+    let mut next = used.partition_point(|(at, _)| *at < AMAP_FIRST);
+    // Nothing the index names may sit in front of the first map.
+    r.overlapping += next;
+    for i in 0..r.maps {
+        if !on(i + 1, r.maps) {
+            return Err(crate::CANCELLED.into());
+        }
+        let section = AMAP_FIRST + i * AMAP_EVERY;
+        let map = pst.raw_page(section).ok().filter(|page| {
+            page[TRAILER_AT] == PTYPE_AMAP
+                && page[TRAILER_AT + 1] == PTYPE_AMAP
+                && page[TRAILER_AT + 4..TRAILER_AT + 8] == crc32(&page[..TRAILER_AT]).to_le_bytes()
+        });
+        if map.is_none() {
+            r.damaged_maps += 1;
+        }
+        while let Some((at, len)) = used.get(next).filter(|u| u.0 < section + AMAP_EVERY) {
+            if let Some(map) = &map {
+                let first = (at - section) / 64;
+                let last = (at + len - section).div_ceil(64).min(AMAP_EVERY / 64);
+                if (first..last).any(|b| map[(b / 8) as usize] & (0x80 >> (b % 8)) == 0) {
+                    r.called_free += 1;
+                }
+            }
+            next += 1;
+        }
+    }
+    Ok(r)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,5 +529,42 @@ mod tests {
         // And the nodes are all still there.
         assert_eq!(back.nodes().len(), nodes.len());
         let _ = std::fs::remove_file(out);
+    }
+
+    /// Files Outlook itself wrote must come out clean, or the check cries wolf; and a map
+    /// that calls a block free, or fails its checksum, must not.
+    #[test]
+    fn the_map_check_passes_outlooks_own_files_and_catches_a_wrong_map() {
+        for src in [
+            "../../fixtures/data/dist-list.pst",
+            "../../fixtures/data/passworded.pst",
+        ] {
+            if !std::path::Path::new(src).exists() {
+                eprintln!("skipping: run scripts/fetch-fixtures.ps1");
+                return;
+            }
+            let check = |path: &str| {
+                let mut pst = Pst::open(path).unwrap();
+                let blocks = pst.blocks();
+                check_allocation_maps(&mut pst, &blocks, &mut crate::silent()).unwrap()
+            };
+            let clean = check(src);
+            assert!(clean.is_clean() && clean.maps > 0, "{src}: {clean:?}");
+
+            let bad = std::env::temp_dir().join(format!("ostpst-maps-{}.pst", std::process::id()));
+            let mut file = std::fs::read(src).unwrap();
+            let map = AMAP_FIRST as usize;
+            let block = Pst::open(src).unwrap().blocks()[0];
+            let bit = (block.ib - AMAP_FIRST) / 64;
+            file[map + (bit / 8) as usize] &= !(0x80 >> (bit % 8));
+            std::fs::write(&bad, &file).unwrap();
+            assert_eq!(check(bad.to_str().unwrap()).damaged_maps, 1, "checksum");
+            let crc = crc32(&file[map..map + TRAILER_AT]);
+            put32(&mut file, map + TRAILER_AT + 4, crc);
+            std::fs::write(&bad, &file).unwrap();
+            let found = check(bad.to_str().unwrap());
+            assert_eq!((found.damaged_maps, found.called_free), (0, 1));
+            let _ = std::fs::remove_file(bad);
+        }
     }
 }

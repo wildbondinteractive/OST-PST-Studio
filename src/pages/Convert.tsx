@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ArrowRightLeft, Check, Info, Mail, Play, ShieldCheck } from "lucide-react";
 import { api, errorMessage, type Collision, type OpenedMailbox, type ProbeResult } from "@/lib/api";
 import { useApp } from "@/lib/store";
-import { cn, healthLabel, healthTone, humanBytes, pluralize } from "@/lib/utils";
+import { cn, healthLabel, healthMeaning, healthTone, humanBytes, pluralize, structuralProblems } from "@/lib/utils";
 import { Badge, Button, Card, Checkbox, Field, PageHeader, Select, Spinner, Switch } from "@/components/ui";
 import { SourceField, OutputField } from "@/components/jobs/FileFields";
 import { FolderTree } from "@/components/explorer/FolderTree";
@@ -158,7 +158,7 @@ export function ConvertWizard({ mode }: { mode: "convert" | "repair" }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold">{info.fileName}</span>
                     <Badge tone="neutral">{info.isOst ? "OST" : "PST"}</Badge>
-                    <Badge tone={healthTone[info.health]}>{healthLabel[info.health]}</Badge>
+                    <span title={healthMeaning[info.health]}><Badge tone={healthTone[info.health]}>{healthLabel[info.health]}</Badge></span>
                     {info.indexSource === "recovered" && <Badge tone="warning">index recovered</Badge>}
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -166,7 +166,7 @@ export function ConvertWizard({ mode }: { mode: "convert" | "repair" }) {
                       ["Folders", info.folderCount.toLocaleString()],
                       ["Messages", info.messageCount.toLocaleString()],
                       ["Size", humanBytes(info.sizeBytes)],
-                      ["Problems", String(info.problemCount)],
+                      ["Problems", String(structuralProblems(info).count + info.outlookIssues.length)],
                     ].map(([k, v]) => (
                       <div key={k} className="rounded-md bg-surface-2 px-3 py-2">
                         <div className="text-[10px] uppercase tracking-wide text-fg-subtle">{k}</div>
@@ -180,11 +180,17 @@ export function ConvertWizard({ mode }: { mode: "convert" | "repair" }) {
                       Missing {info.essentialsMissing.join(" and ")}. A PST written from this file will not open in Outlook. Export the mail instead.
                     </p>
                   )}
-                  {info.warnings.length > 0 && (
+                  {info.outlookIssues.length > 0 && (
+                    <div className="mt-3 rounded-md border border-warning/30 bg-warning-soft p-2.5 text-xs selectable">
+                      <div className="font-semibold text-warning">Why Outlook may refuse the source</div>
+                      <ul className="mt-1 flex flex-col gap-1">{info.outlookIssues.map((i) => <li key={i}>{i}</li>)}</ul>
+                    </div>
+                  )}
+                  {structuralProblems(info).list.length > 0 && (
                     <details className="mt-3 text-xs">
-                      <summary className="cursor-pointer font-medium text-warning">{info.problemCount} problem(s) in the source</summary>
+                      <summary className="cursor-pointer font-medium text-warning">{structuralProblems(info).count} problem(s) in the source</summary>
                       <ul className="mt-1 max-h-40 overflow-auto rounded-md bg-surface-2 p-2 selectable">
-                        {info.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                        {structuralProblems(info).list.map((w, i) => <li key={i}>{w}</li>)}
                       </ul>
                     </details>
                   )}

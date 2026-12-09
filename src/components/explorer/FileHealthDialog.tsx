@@ -2,11 +2,12 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, CheckCircle2, FileJson, Info } from "lucide-react";
 import { api, errorMessage, type OpenedMailbox } from "@/lib/api";
 import { useApp } from "@/lib/store";
-import { healthLabel, healthTone, hex, humanBytes } from "@/lib/utils";
+import { healthLabel, healthMeaning, healthTone, hex, humanBytes, structuralProblems } from "@/lib/utils";
 import { Badge, Button, Dialog, DialogContent } from "@/components/ui";
 
 export function FileHealthDialog({ open, onOpenChange, mailbox }: { open: boolean; onOpenChange: (o: boolean) => void; mailbox: OpenedMailbox }) {
   const info = mailbox.info;
+  const problems = structuralProblems(info);
   const toast = useApp((s) => s.toast);
   const openMailbox = useApp((s) => s.openMailbox);
   const setPage = useApp((s) => s.setPage);
@@ -30,7 +31,7 @@ export function FileHealthDialog({ open, onOpenChange, mailbox }: { open: boolea
     ["Format version", String(info.formatVersion)],
     ["Block encoding", info.encoding],
     ["Size", `${humanBytes(info.sizeBytes)} on disk, ${humanBytes(info.declaredBytes)} declared in the header`],
-    ["Allocation maps", info.amapValid ? "marked valid" : "marked invalid (the file was not closed cleanly)"],
+    ["Allocation maps", info.amapValid ? "marked valid" : info.isOst ? "marked invalid, which is normal for an OST Outlook had open" : "marked invalid (the file was not closed cleanly)"],
     ["Index", info.indexSource === "header" ? "read from the header's B-trees" : "recovered by sweeping the file"],
     ["Contents", `${info.folderCount.toLocaleString()} folders, ${info.messageCount.toLocaleString()} messages, ${info.nodeCount.toLocaleString()} nodes, ${info.blockCount.toLocaleString()} blocks`],
   ];
@@ -38,15 +39,21 @@ export function FileHealthDialog({ open, onOpenChange, mailbox }: { open: boolea
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={info.fileName} description="What the file is, and what is wrong with it" wide>
-        <div className="flex items-center gap-2">
-          <Badge tone={healthTone[info.health]}>{healthLabel[info.health]}</Badge>
-          <span className="text-xs text-fg-muted">
-            {info.health === "healthy" && "Header, index and every structure read so far check out."}
-            {info.health === "damaged" && "The file opened from its own index, but problems were found along the way."}
-            {info.health === "recovered" && "The header's index was unusable. Contents were recovered by sweeping surviving pages and carving blocks."}
-            {info.health === "critical" && "Essential structures are missing. Export is the way to get the mail out."}
-          </span>
+        <div className="flex items-start gap-2">
+          <Badge tone={healthTone[info.health]} className="shrink-0">{healthLabel[info.health]}</Badge>
+          <span className="pt-0.5 text-xs text-fg-muted">{healthMeaning[info.health]}</span>
         </div>
+        {info.outlookIssues.length > 0 && (
+          <div className="mt-3 flex items-start gap-2 rounded-md border border-warning/30 bg-warning-soft p-3 text-xs">
+            <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" />
+            <div>
+              <div className="font-semibold text-warning">Why Outlook may refuse this file</div>
+              <ul className="mt-1 flex flex-col gap-1 selectable">
+                {info.outlookIssues.map((i) => <li key={i}>{i}</li>)}
+              </ul>
+            </div>
+          </div>
+        )}
         <table className="mt-3 w-full text-xs">
           <tbody className="divide-y divide-border">
             {rows.map(([k, v]) => (
@@ -91,12 +98,12 @@ export function FileHealthDialog({ open, onOpenChange, mailbox }: { open: boolea
 
         <div className="mt-3">
           <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
-            {info.warnings.length === 0 ? <CheckCircle2 size={14} className="text-success" /> : <AlertTriangle size={14} className="text-warning" />}
-            {info.warnings.length === 0 ? "No structural damage found" : `${info.problemCount} problem(s) found${info.problemCount > info.warnings.length ? `, ${info.warnings.length} listed` : ""}`}
+            {problems.list.length === 0 ? <CheckCircle2 size={14} className="text-success" /> : <AlertTriangle size={14} className="text-warning" />}
+            {problems.list.length === 0 ? "The quick check found no damage" : `${problems.count} problem(s) found${problems.count > problems.list.length ? `, ${problems.list.length} listed` : ""}`}
           </div>
-          {info.warnings.length > 0 && (
+          {problems.list.length > 0 && (
             <ul className="max-h-48 overflow-auto rounded-md border border-border bg-surface-2 p-2 text-[11px] selectable">
-              {info.warnings.map((w, i) => (
+              {problems.list.map((w, i) => (
                 <li key={i} className="py-0.5">{w}</li>
               ))}
             </ul>

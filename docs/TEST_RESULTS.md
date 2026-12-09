@@ -1,6 +1,6 @@
 # Test results
 
-Last run 2026-10-15 on Windows 11 Pro 10.0.26300, Rust 1.99.0 (MSVC), Node 24.18,
+Last run 2026-12-09 on Windows 11 Pro 10.0.26300, Rust 1.99.0 (MSVC), Node 24.18,
 WebView2 155. Fixtures: `dist-list.pst`, `passworded.pst`, `example-2013.ost` from
 hrbrmstr/freepst (fetched by `scripts/fetch-fixtures.ps1`), plus a synthetic ANSI PST the
 tests write themselves and damaged copies the tests make from the fixtures.
@@ -12,7 +12,7 @@ it; recorded when done).
 
 | Suite | Count | Result |
 |---|---|---|
-| `ostpst-core` unit tests (upstream 60 + new 24) | 84 | PASS |
+| `ostpst-core` unit tests (upstream 60 + new 40) | 100 | PASS |
 | `ostpst-core` ANSI PST fixture tests | 7 | PASS |
 | `ostpst-core` fuzz (8 rounds per fixture, sector-aligned damage) | 1 | PASS, no panic, no hang |
 | `ostpst-studio` host tests: updater rules, settings and history (0.1.3) | 12 | PASS |
@@ -39,6 +39,26 @@ spilled value round-trips, fill levels), `ltp` (4K heap ids split differently).
 | `example-2013.ost` converted with allocation maps (CLI) | 46 folders, 3 messages, 202 properties | 46 / 3 / 202 | PASS, identical id for id |
 | `example-2013.ost` converted with allocation maps (GUI) | same | same | PASS |
 | `dist-list.pst` repaired with allocation maps | 24 folders, 4 messages, 287 properties | 24 / 4 / 287 | PASS |
+
+## The message store and the verdict (0.1.4)
+
+| Check | Result |
+|---|---|
+| Issue 1 reproduced before the fix: `example-2013.ost` with its built-in folders renamed as another language names them; the converted store kept password -1 | Reproduced |
+| The same file after the fix: password 0, store links resolve, folder roles found | PASS |
+| A PST that an earlier version converted, with the placeholder in it, repaired to a new PST | PASS |
+| OST with 512-byte pages (Outlook 2003 to 2010 layout, made from a fixture) | PASS |
+| A password somebody set (`passworded.pst`) is kept by a repair | PASS |
+| Damage inside a message: the quick check passes, verify says "Damage found.", the repaired copy leaves the block out and says so | PASS |
+| A PST marked as not closed cleanly: "Outlook may refuse", repaired copy verifies clean | PASS |
+| Allocation map check: no finding on the two PSTs Outlook wrote; a wrong bit and a bad checksum are each found | PASS |
+| libpff on the 0.1.4 outputs: converted OST 46 / 3 / 202, repaired PST 24 / 4 / 287 | PASS, identical |
+| Real OST, now 7.16 GB (private, not committed): 230,519 messages and 1,056 folders converted in 5 min 12 s, nothing dropped, 12 of 12 checks | PASS. 22 notes about internal nodes of heap types 0x8C and 0xCC, a known concern |
+| Verify on that 13.1 GB output: 3,723,636 blocks, 51,578 allocation maps and 230,519 messages in 3 min 43 s; no damage. One Inbox list entry is out of step, exactly as in the source OST | PASS |
+| Window (release build, throwaway identifier): new labels, health dialog, verdict, hand-over from Verify to Repair | PASS |
+| Opening a 0.1.4 output in Outlook | MANUAL, not done |
+| The fix on a reporter's own file | UNTESTED, waiting for the reporters |
+| A file over 50 GB | UNTESTED: the judgement is unit-tested, no such file was available |
 
 ## In-app updater (0.1.3)
 

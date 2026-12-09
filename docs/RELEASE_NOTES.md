@@ -1,58 +1,69 @@
-# OST/PST Studio 0.1.3
+# OST/PST Studio 0.1.4
 
-Automatic updates, and a round of everyday improvements. Mailbox reading, conversion,
-repair and export are unchanged from 0.1.2.
+Fixes the password Outlook asked for on some converted files, and makes it clear whether
+a file is really sound. Both come from reports by users. Thank you.
 
-**Install this version by hand once.** 0.1.2 and earlier cannot update themselves. Run the
-new setup program (or MSI) over your current installation; your settings and history are
-kept. From here on, new versions arrive inside the application.
+## If Outlook asks for a password on a PST you converted
 
-## New
+There was never a password, and leaving it empty does not work. An OST carries a
+placeholder where a PST keeps its password. Earlier versions could leave it in the new
+file when the OST came from an Outlook in a language other than English, or from Outlook
+2010 or earlier, and Outlook took it for a real one.
 
-- **Software updates.** OST/PST Studio checks the project's GitHub releases for new
-  versions, shows what changed, downloads the update and verifies its signature before
-  installing. Choose under Settings, Software updates:
-  - **Notify me** (default): check once a day and tell you; nothing is downloaded until
-    you choose to.
-  - **Automatic**: also download in the background; the update installs when you close
-    the application, or straight away if you choose "Restart to update".
-  - **Off**: never check on its own; "Check for updates" still works.
-- Updates **never interrupt work**: installing waits while a conversion, repair, export,
-  verification or batch is running.
-- An installation keeps its type: a setup-program install updates with the setup
-  program, an MSI install with the MSI. The portable executable is told about new
-  versions and links to the download page; it never installs anything.
-- **Closing while a job runs** now asks first. If you close anyway, jobs stop at a safe
-  point and remove their unfinished output; original mailboxes are never changed.
+**To fix a file you already have:** open Repair & Recovery, choose "Repair to a new PST",
+and pick the PST that asks for a password. The new copy opens without one. Converting the
+OST again works too.
+
+## Fixed
+
+- **Converted PSTs no longer ask for a password** nobody set. The mailbox is now found in
+  an OST from any language version of Outlook, and the placeholder is removed in every
+  case ([issue 1](https://github.com/wildbondinteractive/OST-PST-Studio/issues/1)).
+- **Older OSTs** (Outlook 2003 to 2010) now get the folder links Outlook needs, as newer
+  ones already did.
+- **"Repair to a new PST"** also repairs PSTs that still carry parts of the OST they were
+  converted from. A password somebody really set is kept.
+- **"Healthy" said more than had been checked**
+  ([issue 2](https://github.com/wildbondinteractive/OST-PST-Studio/issues/2)). Opening a
+  file checks its header, index and folders, not the messages. The label is now "Quick
+  check passed".
+- A PST marked as not closed cleanly, which Outlook refuses, was shown as healthy. It now
+  says "Outlook may refuse", and why.
 
 ## Improved
 
-- **Recent mailboxes** on the dashboard: reopen with one click, see which files have
-  been moved or deleted, remove entries one by one or clear the list.
-- Optional: **reopen last session** at launch, and **return to the last folder** you
-  viewed in a mailbox (Settings, General).
-- "Remember recent mailboxes" (Settings, Privacy) now really stops the list being
-  recorded, and turning it off clears the list. In 0.1.2 the switch was not honoured.
-- **Drag and drop**: the window says what a drop will do before you let go and rejects
-  files that are not mailboxes. Dropping one file on Convert, Export or Repair makes it
-  the source. Dropping several asks whether to open them or add them to a batch.
-- **Keyboard**: F5 refreshes the current view (it used to reload the whole window), Ctrl+F
-  focuses the search box when a mailbox is open, Esc clears the search, and Settings
-  lists all shortcuts.
-- **Settings** is organised into General, Output, Software updates, Privacy and About.
-  Typing in a settings field no longer loses focus after each character.
-- **About** shows the version, how the application was installed, the code-signing
-  publisher, and links to the source, release notes, issue tracker and licences.
-- Job notifications say where the output went, and that a cancelled job removed its
-  unfinished output.
+- **Verify a file** gives a plain answer first: whether damage was found, whether Outlook
+  is likely to object, and what to do next. It now also reads every message and checks
+  the allocation maps Outlook relies on.
+- **Files over 50 GB** are pointed out. That is Outlook's default limit, and it may refuse
+  a larger file that is otherwise sound.
+- Conversion reports have a new check, "Outlook message store": no unexpected password,
+  and working links to the mailbox.
+- A repair that has to leave out damaged messages says how many, and what to do if Outlook
+  objects.
+- Default folders such as Inbox and Sent Items get their icons in more languages.
 
-## Privacy
+## If Outlook wants to repair a file that opens here
 
-Update checks are the application's only network access of its own. A check asks GitHub
-for one small file; a download fetches the installer from the same release. Neither
-carries anything about your mailboxes, files or use of the application, and there is no
-telemetry. Turn checks off under Settings, Software updates. Details: the
-[privacy policy](https://github.com/wildbondinteractive/OST-PST-Studio/blob/main/docs/PRIVACY_POLICY.md).
+OST/PST Studio is made to read files Outlook refuses, so both can be true. Use "Verify a
+file" for a full check, then "Repair to a new PST" and open the copy in Outlook. Step by
+step: [Troubleshooting](https://github.com/wildbondinteractive/OST-PST-Studio/blob/main/docs/TROUBLESHOOTING.md).
+
+## Updating
+
+From 0.1.3 the update arrives in the application (Settings, Software updates). From 0.1.2
+or earlier, run the new setup program or MSI over your installation. The portable
+executable and the command-line tool are replaced by hand. Settings and history are kept.
+
+## Known limits
+
+- The fixes are tested on public sample files, including one altered to look like an OST
+  from another language. The people who reported the password have not confirmed the fix
+  on their own files yet.
+- "No damage found" is this program's verdict. Only opening a file in Outlook shows what
+  Outlook thinks of it.
+- Exporting a selection to a new PST, PST splitting and PDF export are not in this
+  release.
 
 ## Code signing policy
 
@@ -69,14 +80,11 @@ To check a download: in PowerShell, `Get-AuthenticodeSignature <file>` must repo
 `Valid`, and `Get-FileHash <file> -Algorithm SHA256` must match the list below. Full
 policy: [Code signing policy](https://github.com/wildbondinteractive/OST-PST-Studio/blob/main/docs/CODE_SIGNING_POLICY.md).
 
-## Known limits
+## Privacy and requirements
 
-- A 1.57 GB real OST converts to a file that validates fully, but that output has not
-  yet been opened in Outlook; `scripts/outlook-check.ps1` is the manual check.
-- Exporting a selection to a new PST, PST splitting and PDF export are not in this
-  release.
-
-## Requirements
+Mailboxes never leave your computer, and there is no telemetry. The update check is the
+application's only network access of its own and can be turned off
+([privacy policy](https://github.com/wildbondinteractive/OST-PST-Studio/blob/main/docs/PRIVACY_POLICY.md)).
 
 Windows 10 or 11, 64-bit. The WebView2 runtime (included in current Windows; the
 installer fetches it if missing). The command-line tool has no dependencies.

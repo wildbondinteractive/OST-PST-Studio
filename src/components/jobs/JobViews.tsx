@@ -2,9 +2,9 @@ import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, ExternalLink, RotateCcw, ShieldCheck, ShieldAlert, XCircle, Ban, Clock } from "lucide-react";
-import { api, errorMessage, type JobRecord, type JobReport } from "@/lib/api";
+import { api, errorMessage, type JobRecord, type JobReport, type Verdict } from "@/lib/api";
 import { useApp } from "@/lib/store";
-import { cn, formatDate, formatDuration, humanBytes, jobKindLabel, jobStatusLabel } from "@/lib/utils";
+import { cn, formatDate, formatDuration, healthLabel, humanBytes, jobKindLabel, jobStatusLabel } from "@/lib/utils";
 import { Badge, Button, Progress } from "@/components/ui";
 
 export function statusTone(s: JobRecord["status"]): "success" | "warning" | "danger" | "neutral" | "accent" {
@@ -151,16 +151,17 @@ export function ReportView({ report, jobId }: { report: JobReport; jobId?: strin
   );
   return (
     <div className="flex flex-col gap-3 text-xs">
+      {report.verdict && <VerdictCard verdict={report.verdict} />}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
         <Stat label="Source" value={humanBytes(report.source.sizeBytes)} />
         {report.destination.path && <Stat label="Output" value={report.kind === "export" ? `${report.filesWritten} files` : humanBytes(report.destination.sizeBytes)} />}
         <Stat label="Folders" value={report.kind === "verify" ? report.sourceCounts.folders : `${report.outputCounts.folders} / ${report.sourceCounts.folders}`} />
         <Stat label="Messages" value={report.kind === "verify" ? report.sourceCounts.messages : `${report.outputCounts.messages} / ${report.sourceCounts.messages}`} />
-        <Stat label="Attachments" value={report.outputCounts.attachments} />
+        <Stat label="Attachments" value={report.outputCounts.attachments.toLocaleString()} />
         <Stat label="Duration" value={formatDuration(report.durationMs)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {report.sourceHealth && <Badge tone="neutral">source {report.sourceHealth}</Badge>}
+        {report.sourceHealth && report.kind !== "verify" && <Badge tone="neutral">source: {healthLabel[report.sourceHealth]?.toLowerCase() ?? report.sourceHealth}</Badge>}
         {report.indexSource === "recovered" && <Badge tone="warning">index recovered by sweeping</Badge>}
         {report.droppedNodes > 0 && <Badge tone="warning">{report.droppedNodes} node(s) left out</Badge>}
         {report.kind !== "export" && report.kind !== "verify" && <Badge tone={outlook[0]}>{outlook[1]}</Badge>}
@@ -192,6 +193,35 @@ export function ReportView({ report, jobId }: { report: JobReport; jobId?: strin
             <Download size={12} /> {f.toUpperCase()}
           </Button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** A verification's answer, before any of the numbers behind it. */
+function VerdictCard({ verdict }: { verdict: Verdict }) {
+  const clean = verdict.level === "clean";
+  const damaged = verdict.level === "damaged";
+  const Icon = clean ? CheckCircle2 : damaged ? XCircle : AlertTriangle;
+  const tone = clean ? "text-success" : damaged ? "text-danger" : "text-warning";
+  return (
+    <div className={cn("flex items-start gap-2.5 rounded-md border p-3", clean ? "border-border bg-surface-2" : damaged ? "border-danger/30 bg-danger-soft" : "border-warning/30 bg-warning-soft")}>
+      <Icon size={16} className={cn("mt-0.5 shrink-0", tone)} />
+      <div className="min-w-0 selectable">
+        <div className={cn("text-[13px] font-semibold", tone)}>{verdict.headline}</div>
+        {verdict.findings.length > 0 && (
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {verdict.findings.map((f) => <li key={f}>{f}</li>)}
+          </ul>
+        )}
+        {verdict.nextSteps.length > 0 && (
+          <div className="mt-2">
+            <div className="font-semibold">What to do</div>
+            <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+              {verdict.nextSteps.map((n) => <li key={n}>{n}</li>)}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );

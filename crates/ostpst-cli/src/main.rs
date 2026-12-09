@@ -28,7 +28,8 @@ ostpst - read, search, export, convert and repair Outlook PST/OST files
                                       [--overwrite|--rename]
   ostpst repair  <file.pst> <out.pst> [--no-validate] [--no-maps]
                                       [--overwrite|--rename]
-  ostpst verify <file>                     every checksum, and what a sweep would recover
+  ostpst verify <file>                     read the whole file, say whether it is damaged
+                                           and what to do about it
   ostpst version
 
 Global options:
@@ -271,8 +272,9 @@ fn main() {
             );
             println!("  encoding: {}", info.encoding);
             println!(
-                "  health: {:?}, index from {:?}",
-                info.health, info.index_source
+                "  quick check: {}, index from {:?}",
+                ostpst_core::report::health_word(info.health),
+                info.index_source
             );
             println!(
                 "  {} folders, {} messages, {} nodes, {} blocks",
@@ -302,8 +304,16 @@ fn main() {
             if !info.essentials_missing.is_empty() {
                 println!("\n  MISSING: {}", info.essentials_missing.join(", "));
             }
+            if !info.outlook_issues.is_empty() {
+                println!("\n  Outlook may refuse this file:");
+                for i in &info.outlook_issues {
+                    println!("    - {i}");
+                }
+            }
             if info.warnings.is_empty() {
-                println!("\n  No structural damage found.");
+                println!(
+                    "\n  The quick check found no damage. `ostpst verify` reads the whole file."
+                );
             } else {
                 println!("\n  {} problem(s):", info.problem_count);
                 for w in &info.warnings {

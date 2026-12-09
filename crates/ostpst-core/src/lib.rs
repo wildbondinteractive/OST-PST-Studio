@@ -44,6 +44,7 @@ pub mod convert;
 pub mod crypt;
 pub mod export;
 pub mod exporters;
+pub mod foldernames;
 pub mod fsutil;
 pub mod heapw;
 pub mod html;

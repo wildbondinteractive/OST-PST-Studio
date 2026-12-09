@@ -24,6 +24,51 @@ pub struct Expected {
     pub allocation_maps_written: bool,
 }
 
+/// The check that Outlook will get past the message store, by name.
+pub const STORE_CHECK: &str = "Outlook message store";
+
+/// Will Outlook ask for a password nobody set, and will it find the mailbox?
+fn judge_store(store: Option<&crate::ostfix::StoreCheck>) -> (CheckStatus, String) {
+    let Some(s) = store else {
+        return (
+            CheckStatus::Failed,
+            "the message store could not be read".into(),
+        );
+    };
+    if s.placeholder_password() {
+        return (
+            CheckStatus::Failed,
+            "still carries an OST's placeholder, so Outlook would ask for a password nobody set"
+                .into(),
+        );
+    }
+    let missing: Vec<&str> = [
+        ("the mailbox's top folder", s.subtree),
+        ("Deleted Items", s.wastebasket),
+        ("Finder", s.finder),
+    ]
+    .iter()
+    .filter(|(_, link)| link.is_none())
+    .map(|(what, _)| *what)
+    .collect();
+    let password = if s.password == 0 {
+        "no password"
+    } else {
+        "the password the source had, which Outlook will ask for"
+    };
+    if missing.is_empty() {
+        (
+            CheckStatus::Passed,
+            format!("{password}; the mailbox, Deleted Items and Finder links lead into this file"),
+        )
+    } else {
+        (
+            CheckStatus::Warning,
+            format!("{password}; no working link to {}", missing.join(", ")),
+        )
+    }
+}
+
 /// Reopen `path` and check it. Reads every folder and every message so a value that
 /// points at a lost subnode is found now rather than by the person reading their mail.
 pub fn validate_output(path: &Path, expected: &Expected, on: crate::Progress) -> ValidationReport {
@@ -151,6 +196,9 @@ pub fn validate_output(path: &Path, expected: &Expected, on: crate::Progress) ->
             "marked invalid; Outlook will ask for SCANPST before opening the file".into()
         },
     );
+
+    let (status, detail) = judge_store(mb.store());
+    push(STORE_CHECK, status, detail);
 
     let want_nodes = expected.nodes.saturating_sub(expected.dropped_nodes);
     push(

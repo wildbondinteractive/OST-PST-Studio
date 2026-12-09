@@ -6,7 +6,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type FileFormat = "unicode" | "unicode4k" | "ansi";
 export type IndexSource = "header" | "recovered";
-export type HealthStatus = "healthy" | "damaged" | "recovered" | "critical";
+// "healthy" means the quick check on opening passed. It does not read the messages.
+export type HealthStatus = "healthy" | "outlookIssue" | "damaged" | "recovered" | "critical";
 
 export interface StaleNode { nid: number; versions: number; dangling: boolean; bidData: number }
 export interface NodeTypeCount { nidType: number; name: string; count: number }
@@ -20,6 +21,7 @@ export interface FileInfo {
   indexSource: IndexSource; health: HealthStatus; nodeCount: number; blockCount: number;
   folderCount: number; messageCount: number; nodeTypes: NodeTypeCount[]; warnings: string[];
   problemCount: number; recovery: RecoveryInfo | null; essentialsMissing: string[];
+  outlookIssues: string[];
 }
 export type FolderKind =
   | "root" | "inbox" | "outbox" | "sentItems" | "deletedItems" | "drafts" | "junkEmail" | "archive"
@@ -93,6 +95,8 @@ export interface ValidationReport {
 export type OutlookCompatibility = "unverified" | "requiresScanpst" | "mapsWritten" | "verifiedManually";
 export interface FileSummary { path: string; sizeBytes: number; format: FileFormat | null; isOst: boolean | null }
 export interface Counts { folders: number; messages: number; attachments: number; nodes: number; blocks: number }
+export type VerdictLevel = "clean" | "outlookIssue" | "damaged";
+export interface Verdict { level: VerdictLevel; headline: string; findings: string[]; nextSteps: string[] }
 export interface JobReport {
   id: string; kind: JobKind; status: JobStatus; appVersion: string; source: FileSummary; destination: FileSummary;
   startedMs: number; finishedMs: number; durationMs: number; sourceHealth: HealthStatus | null;
@@ -100,6 +104,8 @@ export interface JobReport {
   droppedNodes: number; droppedBlocks: number; corruption: string[]; corruptionCount: number;
   recoveryActions: string[]; validation: ValidationReport; outlook: OutlookCompatibility;
   warnings: string[]; errors: string[]; notes: string[]; exportFormat: ExportFormat | null; filesWritten: number;
+  /** Verification only, and absent from reports saved before 0.1.4. */
+  verdict?: Verdict | null;
 }
 export type JobSpec =
   | { kind: "convert"; options: ConvertOptions }

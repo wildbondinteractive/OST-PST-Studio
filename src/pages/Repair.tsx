@@ -10,6 +10,11 @@ import { ConvertWizard } from "@/pages/Convert";
 export function RepairPage() {
   const [tab, setTab] = useState("verify");
   const pendingSource = useApp((s) => s.pendingSource);
+  const setPendingSource = useApp((s) => s.setPendingSource);
+  const repair = (path: string) => {
+    setPendingSource(path);
+    setTab("repair");
+  };
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <Tabs value={tab} onValueChange={setTab} className="flex h-full flex-col">
@@ -20,7 +25,7 @@ export function RepairPage() {
           </TabsList>
         </div>
         <TabsContent value="verify" className="min-h-0 flex-1 overflow-auto data-[state=inactive]:hidden">
-          <VerifyPanel initial={pendingSource} />
+          <VerifyPanel initial={pendingSource} onRepair={repair} />
         </TabsContent>
         <TabsContent value="repair" className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
           <ConvertWizard mode="repair" />
@@ -30,7 +35,7 @@ export function RepairPage() {
   );
 }
 
-function VerifyPanel({ initial }: { initial: string | null }) {
+function VerifyPanel({ initial, onRepair }: { initial: string | null; onRepair: (path: string) => void }) {
   const [source, setSource] = useState(initial ?? "");
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [startedId, setStartedId] = useState<string | null>(null);
@@ -57,14 +62,14 @@ function VerifyPanel({ initial }: { initial: string | null }) {
 
   return (
     <div>
-      <PageHeader title="Verify a file" description="Check every checksum, cross-check folder tables against the index, and find out what a sweep would recover. Writes nothing." />
+      <PageHeader title="Verify a file" description="Find out whether a file is damaged, whether Outlook is likely to refuse it, and what to do about it. Writes nothing." />
       <div className="px-6 pb-6">
         <Card className="max-w-3xl p-5">
           <SourceField value={source} onChange={setSource} probe={probe} onProbe={setProbe} />
           <div className="mt-3 flex items-center justify-between">
             <p className="max-w-lg text-xs text-fg-muted">
               <FileSearch size={12} className="mr-1 inline" />
-              Reads the whole file: every block against its checksum, every index page, and the blocks carving finds with no index at all. On a large mailbox this takes a while.
+              Reads the whole file: every block against its checksum, the folder tables, the allocation maps and every message. Opening a file checks far less. On a large mailbox this takes a while.
             </p>
             <Button variant="primary" disabled={!probe?.isPstOrOst} onClick={start}><Play size={14} /> Verify</Button>
           </div>
@@ -73,9 +78,10 @@ function VerifyPanel({ initial }: { initial: string | null }) {
           <div className="mt-4 max-w-4xl">
             <JobCard job={job} defaultOpen />
             {(job.status === "completed" || job.status === "completedWithWarnings") && (
-              <p className="mt-2 flex items-center gap-1 text-xs text-fg-muted">
-                <Wrench size={12} /> To write a clean copy, switch to the "Repair to a new PST" tab.
-              </p>
+              <div className="mt-2 flex items-center gap-2 text-xs text-fg-muted">
+                <Button size="sm" onClick={() => onRepair(job.source)}><Wrench size={13} /> {job.report?.source.isOst ? "Convert to a PST" : "Repair to a new PST"}</Button>
+                Writes a clean copy. The original is not changed.
+              </div>
             )}
           </div>
         )}

@@ -45,7 +45,7 @@
 use crate::heapw::{copies_cleanly, rebuild_pc, rebuild_tc, write_pc, RebuiltHeap};
 use crate::ltp::{Heap, Lookup, CLIENT_SIG_PC, CLIENT_SIG_TC};
 use crate::ndb::{crc32, Node, Pst};
-use crate::ostfix::RawProps;
+use crate::ostfix::{RawProps, StoreFix};
 use crate::repair::{
     build_tree, pad, place_aligned, put16, put32, put64, sig, Rebuilt, AMAP_EVERY, AMAP_FIRST,
     BBTENTRY, BLOCK_ALIGN, ESSENTIAL, MAP_SLOTS, NBTENTRY, OFF_BID_NEXT_B, OFF_BID_NEXT_P, PAGE,
@@ -488,6 +488,22 @@ pub fn convert(
     out: &str,
     on: crate::Progress,
 ) -> Result<Rebuilt, String> {
+    // An OST's store and folders carry Exchange's ids, which a PST reader cannot follow,
+    // and a password nobody set. See `ostfix` for what gets rewritten and why.
+    let mut problems = Vec::new();
+    let fix = crate::ostfix::plan(pst, nodes, &mut problems);
+    convert_as(pst, nodes, out, fix, problems, on)
+}
+
+/// The conversion itself, with the message store handled as told.
+pub(crate) fn convert_as(
+    pst: &mut Pst,
+    nodes: &[Node],
+    out: &str,
+    fix: StoreFix,
+    problems: Vec<String>,
+    on: crate::Progress,
+) -> Result<Rebuilt, String> {
     // Start the ids past everything the source used. Nothing carries over, every block
     // in the output is newly built, but a fresh range costs nothing and means an id in
     // the result can never be confused with an id in the file it came from.
@@ -500,29 +516,13 @@ pub fn convert(
         + 1;
     let ansi = pst.is_ansi();
     let mut o = Out::new(out, first, !ansi && !pst.is_small_page())?;
+    o.problems = problems;
 
     let mut nbt: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut dropped_nodes = 0;
     let mut keep = nodes.to_vec();
     keep.sort_by_key(|n| n.nid);
 
-    // An OST's store and folders carry Exchange's ids, which a PST reader cannot follow.
-    // The roles are resolved once here; see `ostfix` for what gets rewritten and why.
-    // An ANSI PST's store already is a PST's, with a password its owner may have set.
-    let fix = if ansi {
-        None
-    } else {
-        match crate::ostfix::Special::resolve(pst, &keep) {
-            Ok(s) => Some(s),
-            Err(e) => {
-                o.problems.push(format!(
-                    "The message store was copied as it was, which Outlook will show as \
-                     an empty mailbox until SCANPST has been run over it: {e}"
-                ));
-                None
-            }
-        }
-    };
     let mut rewritten: Vec<u32> = Vec::new();
     let all: std::collections::HashMap<u32, (u64, u64)> = keep
         .iter()
@@ -538,30 +538,39 @@ pub fn convert(
         // A node whose data will not come out of the OST is left out and named, rather
         // than taking the whole conversion down with it. Its blocks may already be in the
         // output, unreferenced, which costs space and nothing else.
-        // The store of an OST is rebuilt rather than copied; see `pst_store`. An ANSI
-        // PST's store already is one, with a password its owner may have set.
+        // The store of an OST is rebuilt rather than copied; see `ostfix`. A PST's store
+        // already is one, with a password its owner may have set.
         let built = match &fix {
-            Some(fix) if n.nid == NID_MESSAGE_STORE => match fix.store_props(pst, n) {
-                Ok(props) => {
+            StoreFix::Relink(_) | StoreFix::ClearPassword if n.nid == NID_MESSAGE_STORE => {
+                let relinked = match &fix {
+                    StoreFix::Relink(fix) => {
+                        let built = fix
+                            .store_props(pst, n)
+                            .and_then(|props| o.pc_node(pst, &props, n, &what));
+                        if let Err(e) = &built {
+                            o.problems.push(format!(
+                                "The message store's folder links could not be written ({e}). \
+                                 Outlook may show an empty mailbox until the Inbox Repair \
+                                 Tool (SCANPST) has been run over the file."
+                            ));
+                        }
+                        built.ok()
+                    }
+                    _ => None,
+                };
+                // Links or no links, the placeholder password never goes across: with it
+                // in the file Outlook does not get as far as looking for the folders.
+                let done = match relinked {
+                    Some(ids) => Ok(ids),
+                    None => crate::ostfix::without_placeholder(pst, n)
+                        .and_then(|props| o.pc_node(pst, &props, n, &what)),
+                };
+                if done.is_ok() {
                     rewritten.push(n.nid);
-                    o.pc_node(pst, &props, n, &what)
                 }
-                Err(e) => {
-                    o.problems.push(format!(
-                        "The message store was copied as it was, which Outlook will show as \
-                         an empty mailbox until SCANPST has been run over it: {e}"
-                    ));
-                    o.node(
-                        pst,
-                        (n.bid_data, n.bid_sub),
-                        (n.nid, n.nid),
-                        0,
-                        &what,
-                        &lookup,
-                    )
-                }
-            },
-            Some(fix) if n.nid_type() == 0x02 => match fix.folder_props(pst, n) {
+                done
+            }
+            StoreFix::Relink(fix) if n.nid_type() == 0x02 => match fix.folder_props(pst, n) {
                 Ok(Some(props)) => {
                     rewritten.push(n.nid);
                     o.pc_node(pst, &props, n, &what)
@@ -690,10 +699,12 @@ pub fn convert(
         missing,
         bytes: eof,
         converted: true,
-        source: if ansi {
-            "an ANSI PST (Outlook 97-2002)"
-        } else {
-            "an Outlook 2013 OST"
+        source: match (ansi, pst.is_small_page(), pst.is_ost) {
+            (true, _, false) => "an ANSI PST (Outlook 97-2002)",
+            (true, _, true) => "an ANSI OST (Outlook 97-2002)",
+            (_, true, false) => "a PST that still had an OST's message store in it",
+            (_, true, true) => "an OST from Outlook 2003 to 2010",
+            _ => "an Outlook 2013 OST",
         },
         problems: o.problems,
         rewritten,

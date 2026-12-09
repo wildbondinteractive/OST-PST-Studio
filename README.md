@@ -25,6 +25,8 @@ libpff, and a technician command line.
 - **Converts** OST to a Unicode PST, and ANSI PST to Unicode, then reopens and
   validates the result and writes valid allocation maps so Outlook opens it directly.
 - **Repairs** a damaged PST into a new, clean file. The original is never modified.
+- **Verifies** a whole file and says in plain words whether it is damaged, whether Outlook
+  is likely to refuse it, and what to do next.
 - **Exports** whole mailboxes, folders or selected messages as EML, MSG, MBOX, HTML,
   text, CSV, vCard, iCalendar or JSON, with attachment extraction.
 - **Batches** many files with per-file progress and reports, bounded concurrency,
@@ -70,6 +72,16 @@ hand, over the top of the old version, and later versions arrive in the app. An 
 install updates with the MSI and a setup-program install with the setup program, so the
 installation stays as it was; the portable executable and the command-line tool do not
 update themselves. How it works and how it is secured: [docs/UPDATER.md](docs/UPDATER.md).
+
+## Help
+
+- **Outlook asks for a password on a PST you converted.** Nobody set one. It is fixed in
+  0.1.4: update, then convert again, or run "Repair to a new PST" on the converted file.
+- **Outlook wants to repair a file that opens here.** Use "Verify a file", then "Repair to
+  a new PST", and open the copy.
+
+The causes, the steps, Outlook's 50 GB limit and how to report a problem:
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Build
 
